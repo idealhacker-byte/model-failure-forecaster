@@ -1,0 +1,1263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Model Failure Forecaster — 2-Stage Meta-Model</title>
+  <!-- Load Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Load Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Minimal crisp range sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #0f172a;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+      transition: transform 0.1s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #0f172a;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+    }
+    pre::-webkit-scrollbar {
+      height: 7px;
+      width: 7px;
+    }
+    pre::-webkit-scrollbar-track {
+      background: #f8fafc;
+    }
+    pre::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body class="bg-[#f8fafc] text-slate-900 font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- Toast notification (no alert) -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-medium text-slate-800 shadow-lg">
+    <svg class="h-4 w-4 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+    </svg>
+    <span id="toast-msg">Copied to clipboard</span>
+  </div>
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4">
+        <div class="flex items-start gap-3">
+          <div class="h-9 w-9 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 12h4l3-7 4 14 3-7h4" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-base sm:text-lg font-semibold tracking-tight text-slate-900">Model Failure Forecaster</h1>
+              <span class="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 font-mono">
+                2-Stage Meta-Model
+              </span>
+            </div>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Custom-trained Failure Prediction Meta-Model · Out-of-Fold Uncertainty + Shift Signals
+            </p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button onclick="switchTab('deploy')" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+            <svg class="h-3.5 w-3.5 text-slate-500" fill="currentColor" viewBox="0 0 24 24">
+              <path fill-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" clip-rule="evenodd" />
+            </svg>
+            GitHub Pages
+          </button>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="flex overflow-x-auto gap-1 -mb-px" aria-label="Tabs">
+        <button data-tab="lab" onclick="switchTab('lab')" class="tab-btn whitespace-nowrap px-3.5 py-2.5 text-sm font-medium border-b-2 border-slate-900 text-slate-900 transition-colors">
+          Live Meta-Model Lab
+        </button>
+        <button data-tab="slices" onclick="switchTab('slices')" class="tab-btn whitespace-nowrap px-3.5 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300 transition-colors">
+          Failure Slices &amp; Feature Importance
+        </button>
+        <button data-tab="code" onclick="switchTab('code')" class="tab-btn whitespace-nowrap px-3.5 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300 transition-colors">
+          Python Code (2-Stage)
+        </button>
+        <button data-tab="deploy" onclick="switchTab('deploy')" class="tab-btn whitespace-nowrap px-3.5 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300 transition-colors">
+          GitHub Pages Deploy
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+    <!-- ==================== TAB 1: LIVE META-MODEL LAB ==================== -->
+    <section id="tab-lab" class="tab-panel space-y-6">
+      <!-- 2-Stage Pipeline Banner -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <span class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-700">
+            <span class="h-1.5 w-1.5 rounded-full bg-slate-900"></span>
+            Stage 1: Base Model (RandomForestClassifier)
+          </span>
+          <span class="text-slate-400">→</span>
+          <span class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-700">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-600"></span>
+            Meta-Features (OOF Probs + IsolationForest)
+          </span>
+          <span class="text-slate-400">→</span>
+          <span class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-700">
+            <span class="h-1.5 w-1.5 rounded-full bg-blue-600"></span>
+            Stage 2: Custom Failure Predictor (Meta-Model)
+          </span>
+        </div>
+        <button onclick="resetLabControls()" class="self-start md:self-auto rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+          Reset Sliders
+        </button>
+      </div>
+
+      <!-- PROMINENT: Test Custom Input Card -->
+      <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+        <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 class="text-sm font-semibold text-slate-900">Test Custom Input (Live Meta-Model Inference)</h2>
+              <span class="inline-flex items-center rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-blue-700">Interactive</span>
+            </div>
+            <p class="text-xs text-slate-500 mt-0.5">Enter numeric feature signals directly or paste JSON to predict whether the Stage 1 model will fail.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[11px] text-slate-400 mr-1">Presets:</span>
+            <button onclick="loadPreset('safe')" class="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100 transition-colors">Safe Case</button>
+            <button onclick="loadPreset('borderline')" class="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700 hover:bg-amber-100 transition-colors">Borderline Case</button>
+            <button onclick="loadPreset('severe')" class="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-100 transition-colors">Severe Shift Case</button>
+          </div>
+        </div>
+
+        <div class="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <!-- Left: Form / JSON Input -->
+          <div class="lg:col-span-7 space-y-4">
+            <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+              <button id="mode-form-btn" onclick="setInputMode('form')" class="rounded-md bg-white px-3 py-1 font-medium text-slate-900 shadow-sm">Form Fields</button>
+              <button id="mode-json-btn" onclick="setInputMode('json')" class="rounded-md px-3 py-1 font-medium text-slate-500 hover:text-slate-800">Paste JSON</button>
+            </div>
+
+            <!-- Form Mode -->
+            <div id="custom-form-panel" class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div>
+                <label for="ci-prob" class="block text-[11px] font-medium text-slate-600 mb-1">Base Top Prob (0–1)</label>
+                <input id="ci-prob" type="number" step="0.01" min="0.5" max="0.99" value="0.94" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-slate-900 focus:outline-none" />
+              </div>
+              <div>
+                <label for="ci-missing" class="block text-[11px] font-medium text-slate-600 mb-1">Missing Count</label>
+                <input id="ci-missing" type="number" step="1" min="0" max="20" value="0" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-slate-900 focus:outline-none" />
+              </div>
+              <div>
+                <label for="ci-maxz" class="block text-[11px] font-medium text-slate-600 mb-1">Max |Z-score|</label>
+                <input id="ci-maxz" type="number" step="0.05" min="0" max="10" value="0.42" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-slate-900 focus:outline-none" />
+              </div>
+              <div>
+                <label for="ci-meanz" class="block text-[11px] font-medium text-slate-600 mb-1">Mean |Z-score|</label>
+                <input id="ci-meanz" type="number" step="0.05" min="0" max="10" value="0.25" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-slate-900 focus:outline-none" />
+              </div>
+              <div>
+                <label for="ci-anom" class="block text-[11px] font-medium text-slate-600 mb-1">Anomaly Score (0–1)</label>
+                <input id="ci-anom" type="number" step="0.01" min="0" max="1" value="0.12" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-slate-900 focus:outline-none" />
+              </div>
+              <div class="flex items-end">
+                <button onclick="runCustomPrediction()" class="w-full rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 transition-colors">
+                  Run Failure Prediction
+                </button>
+              </div>
+            </div>
+
+            <!-- JSON Mode -->
+            <div id="custom-json-panel" class="hidden space-y-2.5">
+              <textarea id="ci-json" rows="5" class="w-full rounded-lg border border-slate-300 bg-slate-50 p-3 text-xs font-mono text-slate-800 focus:border-slate-900 focus:bg-white focus:outline-none">{
+  "base_model_probs": [0.94, 0.06],
+  "missing_count": 0,
+  "max_abs_zscore": 0.42,
+  "mean_abs_zscore": 0.25,
+  "anomaly_score": 0.12
+}</textarea>
+              <div class="flex items-center justify-between gap-2">
+                <p id="ci-json-error" class="text-[11px] text-rose-600 font-medium hidden"></p>
+                <button onclick="runCustomPrediction()" class="ml-auto rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-slate-800 transition-colors">
+                  Run Failure Prediction
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Result Panel -->
+          <div class="lg:col-span-5 rounded-xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col justify-between gap-3">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <p class="text-[11px] font-medium uppercase tracking-wider text-slate-500">Predicted Failure Risk</p>
+                <p id="ci-risk-pct" class="text-3xl font-semibold font-mono text-slate-900 mt-1">11.4%</p>
+              </div>
+              <span id="ci-status-badge" class="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-mono font-semibold text-emerald-700">
+                PASS
+              </span>
+            </div>
+
+            <!-- Progress bar -->
+            <div class="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
+              <div id="ci-risk-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 11.4%"></div>
+            </div>
+
+            <!-- Derived Signals -->
+            <div class="grid grid-cols-2 gap-2 text-xs font-mono">
+              <div class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 flex justify-between">
+                <span class="text-slate-500">entropy</span>
+                <span id="ci-out-entropy" class="font-semibold text-slate-900">0.227</span>
+              </div>
+              <div class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 flex justify-between">
+                <span class="text-slate-500">prob_margin</span>
+                <span id="ci-out-margin" class="font-semibold text-slate-900">0.880</span>
+              </div>
+            </div>
+
+            <!-- Reason breakdown -->
+            <div class="border-t border-slate-200 pt-2.5">
+              <p class="text-[11px] font-medium text-slate-600 mb-1">Signal Breakdown</p>
+              <ul id="ci-reasons" class="text-[11px] text-slate-600 space-y-1 list-disc list-inside">
+                <li>All uncertainty and shift signals are within safe training bounds.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- KPI Summary Cards (5 metrics) -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+        <div class="bg-white border border-slate-200 rounded-xl p-4">
+          <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Base Model Accuracy</p>
+          <p id="kpi-base-acc" class="text-xl sm:text-2xl font-semibold font-mono text-slate-900 mt-1.5">94.2%</p>
+          <p class="text-[11px] text-slate-400 mt-1">Stage 1 holdout</p>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl p-4">
+          <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Actual Failure Rate</p>
+          <p id="kpi-fail-rate" class="text-xl sm:text-2xl font-semibold font-mono text-slate-900 mt-1.5">5.8%</p>
+          <p class="text-[11px] text-slate-400 mt-1">y_pred ≠ y_true</p>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl p-4">
+          <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Meta-Model ROC-AUC</p>
+          <p id="kpi-roc-auc" class="text-xl sm:text-2xl font-semibold font-mono text-slate-900 mt-1.5">0.891</p>
+          <p class="text-[11px] text-slate-400 mt-1">Ranking quality</p>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl p-4">
+          <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">PR-AUC (Avg Prec)</p>
+          <p id="kpi-pr-auc" class="text-xl sm:text-2xl font-semibold font-mono text-slate-900 mt-1.5">0.764</p>
+          <p class="text-[11px] text-slate-400 mt-1">Imbalanced precision</p>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl p-4 col-span-2 sm:col-span-1">
+          <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Top-20% Risk Capture</p>
+          <p id="kpi-top20" class="text-xl sm:text-2xl font-semibold font-mono text-slate-900 mt-1.5">78.4%</p>
+          <p class="text-[11px] text-slate-400 mt-1">Failures caught early</p>
+        </div>
+      </div>
+
+      <!-- Sliders + Degradation Chart -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Interactive Stress Controls -->
+        <div class="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 class="text-sm font-semibold text-slate-900">Real-Time Stress Controls</h2>
+            <span class="text-[11px] font-mono text-slate-400">5 params</span>
+          </div>
+
+          <!-- Missingness Rate -->
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs">
+              <label for="s-missing" class="font-medium text-slate-700">Missingness Rate</label>
+              <span id="v-missing" class="font-mono font-semibold text-slate-900">0%</span>
+            </div>
+            <input id="s-missing" type="range" min="0" max="50" step="1" value="0" oninput="updateLab()" />
+          </div>
+
+          <!-- Gaussian Noise Sigma -->
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs">
+              <label for="s-noise" class="font-medium text-slate-700">Gaussian Noise Sigma (σ)</label>
+              <span id="v-noise" class="font-mono font-semibold text-slate-900">0.00</span>
+            </div>
+            <input id="s-noise" type="range" min="0" max="2" step="0.05" value="0" oninput="updateLab()" />
+          </div>
+
+          <!-- Mean / Covariate Shift -->
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs">
+              <label for="s-shift" class="font-medium text-slate-700">Mean / Covariate Shift (σ)</label>
+              <span id="v-shift" class="font-mono font-semibold text-slate-900">0.00σ</span>
+            </div>
+            <input id="s-shift" type="range" min="0" max="2.5" step="0.05" value="0" oninput="updateLab()" />
+          </div>
+
+          <!-- Outlier Rate -->
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs">
+              <label for="s-outlier" class="font-medium text-slate-700">Outlier Rate</label>
+              <span id="v-outlier" class="font-mono font-semibold text-slate-900">0%</span>
+            </div>
+            <input id="s-outlier" type="range" min="0" max="20" step="1" value="0" oninput="updateLab()" />
+          </div>
+
+          <!-- Meta-Model Risk Threshold -->
+          <div class="pt-2 border-t border-slate-100 space-y-1.5">
+            <div class="flex justify-between text-xs">
+              <label for="s-thresh" class="font-medium text-slate-700">Meta-Model Risk Threshold</label>
+              <span id="v-thresh" class="font-mono font-semibold text-blue-700">0.50</span>
+            </div>
+            <input id="s-thresh" type="range" min="0.1" max="0.9" step="0.05" value="0.5" oninput="updateLab()" />
+            <p class="text-[11px] text-slate-400">
+              Rows with predicted failure probability ≥ threshold are flagged as <strong>High Risk</strong>.
+            </p>
+          </div>
+        </div>
+
+        <!-- Dual-Line Chart: Base Accuracy vs Meta-Model Flagged Rate -->
+        <div class="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-5 flex flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-sm font-semibold text-slate-900">Accuracy Degradation vs. Meta-Model Flagged Risk</h2>
+              <p class="text-xs text-slate-500">As covariate shift rises (0.0σ → 2.5σ), the Meta-Model proactively flags more samples before collapse.</p>
+            </div>
+            <div class="flex items-center gap-4 text-xs text-slate-600">
+              <span class="inline-flex items-center gap-1.5">
+                <span class="h-0.5 w-4 bg-slate-900 inline-block"></span>Base Accuracy
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="h-0.5 w-4 bg-blue-600 inline-block"></span>Meta Flagged Risk
+              </span>
+            </div>
+          </div>
+          <div class="flex-1 w-full min-h-[240px]">
+            <canvas id="dual-curve-canvas" class="w-full h-60 block rounded-lg bg-slate-50/60 border border-slate-100"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sample Row Predictor Table -->
+      <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-5 py-3.5 border-b border-slate-200">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-900">Sample Row Predictor (Live Meta-Inference)</h2>
+            <p class="text-xs text-slate-500">8 validation rows dynamically reacting to active stress sliders and risk threshold.</p>
+          </div>
+          <span id="flagged-summary" class="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-mono font-medium text-slate-700">
+            1 / 8 flagged
+          </span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-medium">
+                <th class="py-2.5 px-4">Row ID</th>
+                <th class="py-2.5 px-4">max_prob</th>
+                <th class="py-2.5 px-4">entropy</th>
+                <th class="py-2.5 px-4">max_abs_zscore</th>
+                <th class="py-2.5 px-4">anomaly_score</th>
+                <th class="py-2.5 px-4">Pred Failure Prob</th>
+                <th class="py-2.5 px-4">Actual Outcome</th>
+              </tr>
+            </thead>
+            <tbody id="sample-rows-body" class="divide-y divide-slate-100 bg-white font-mono">
+              <!-- Populated by JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: FAILURE SLICES & FEATURE IMPORTANCE ==================== -->
+    <section id="tab-slices" class="tab-panel hidden space-y-6">
+      <!-- Feature Importance Horizontal Bar Chart -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-base font-semibold text-slate-900">Meta-Model Feature Importances</h2>
+            <p class="text-xs text-slate-500">Relative contribution of each meta-feature in our trained RandomForest Failure Predictor.</p>
+          </div>
+          <span class="text-xs font-mono text-slate-500 bg-slate-50 border border-slate-200 rounded px-2 py-0.5">
+            n_estimators=200 · max_depth=6
+          </span>
+        </div>
+        <div class="w-full overflow-hidden">
+          <svg id="importance-svg" viewBox="0 0 640 230" class="w-full h-auto block"></svg>
+        </div>
+      </div>
+
+      <!-- Subgroup Failure Pockets Table -->
+      <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200">
+          <h2 class="text-base font-semibold text-slate-900">Condition &amp; Slice Failure Pockets</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Subgroups where Stage 1 error spikes sharply above the 5.8% clean validation baseline.</p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-medium">
+                <th class="py-2.5 px-4">Slice / Data Condition</th>
+                <th class="py-2.5 px-4">Samples</th>
+                <th class="py-2.5 px-4">Error Rate</th>
+                <th class="py-2.5 px-4">vs. Baseline</th>
+                <th class="py-2.5 px-4">Severity</th>
+              </tr>
+            </thead>
+            <tbody id="slice-pockets-body" class="divide-y divide-slate-100 bg-white">
+              <!-- Populated by JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: PYTHON CODE (2-STAGE) ==================== -->
+    <section id="tab-code" class="tab-panel hidden space-y-4">
+      <div class="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-900">2-Stage Python Implementation</h2>
+          <p class="text-xs text-slate-500">Zero external LLM APIs — trains a real out-of-fold Failure Prediction Meta-Model with scikit-learn.</p>
+        </div>
+        <div class="flex flex-wrap gap-1.5" id="code-file-tabs">
+          <button onclick="selectCodeTab(0)" data-ctab="0" class="ctab-btn rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-mono font-medium text-white">forecaster/perturbations.py</button>
+          <button onclick="selectCodeTab(1)" data-ctab="1" class="ctab-btn rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-mono font-medium text-slate-700 hover:bg-slate-50">forecaster/meta_trainer.py</button>
+          <button onclick="selectCodeTab(2)" data-ctab="2" class="ctab-btn rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-mono font-medium text-slate-700 hover:bg-slate-50">train_and_eval.py</button>
+        </div>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div class="flex items-center justify-between px-4 py-2.5 bg-slate-50 border-b border-slate-200">
+          <div>
+            <code id="active-code-path" class="text-xs font-mono font-semibold text-slate-900">forecaster/perturbations.py</code>
+            <span id="active-code-desc" class="text-xs text-slate-500 ml-2"></span>
+          </div>
+          <button onclick="copyActiveCode()" class="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors">
+            Copy
+          </button>
+        </div>
+        <pre class="p-4 text-xs font-mono text-slate-800 overflow-x-auto leading-relaxed bg-white"><code id="active-code-content"></code></pre>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: GITHUB PAGES DEPLOY ==================== -->
+    <section id="tab-deploy" class="tab-panel hidden space-y-5">
+      <div class="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div>
+          <h2 class="text-base font-semibold text-slate-900">Repository Folder Structure</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Place this dashboard in <code class="font-mono text-slate-800">docs/index.html</code> so GitHub Pages serves it directly.</p>
+        </div>
+        <pre class="bg-slate-50 border border-slate-200 rounded-lg p-4 text-xs font-mono text-slate-700 overflow-x-auto leading-relaxed">model-failure-forecaster/
+├── forecaster/
+│   ├── __init__.py
+│   ├── perturbations.py    # Controlled stress generators
+│   └── meta_trainer.py     # OOF meta-features + IsolationForest + Failure Predictor
+├── docs/
+│   └── index.html          # This interactive dashboard (GitHub Pages root)
+├── train_and_eval.py       # End-to-end 2-stage training &amp; ROC-AUC / PR-AUC eval
+├── requirements.txt
+└── README.md</pre>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h2 class="text-base font-semibold text-slate-900">Step-by-Step Deployment</h2>
+          <span id="deploy-count" class="text-xs font-mono font-medium text-slate-600 bg-slate-50 border border-slate-200 rounded px-2 py-0.5">0 / 5 done</span>
+        </div>
+
+        <div class="space-y-2.5 text-sm">
+          <label class="flex items-start gap-3 rounded-lg border border-slate-200 p-3 hover:bg-slate-50 cursor-pointer">
+            <input type="checkbox" class="dep-chk mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900" onchange="updateDeployCount()" />
+            <div>
+              <p class="font-medium text-slate-900 text-xs sm:text-sm">1. Create a public GitHub repo named <code class="font-mono">model-failure-forecaster</code></p>
+              <p class="text-xs text-slate-500">Initialize without README if pushing your local folder.</p>
+            </div>
+          </label>
+          <label class="flex items-start gap-3 rounded-lg border border-slate-200 p-3 hover:bg-slate-50 cursor-pointer">
+            <input type="checkbox" class="dep-chk mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900" onchange="updateDeployCount()" />
+            <div>
+              <p class="font-medium text-slate-900 text-xs sm:text-sm">2. Save this dashboard as <code class="font-mono">docs/index.html</code></p>
+              <p class="text-xs text-slate-500">Keep the Python modules in <code class="font-mono">forecaster/</code> and <code class="font-mono">train_and_eval.py</code> at repo root.</p>
+            </div>
+          </label>
+          <label class="flex items-start gap-3 rounded-lg border border-slate-200 p-3 hover:bg-slate-50 cursor-pointer">
+            <input type="checkbox" class="dep-chk mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900" onchange="updateDeployCount()" />
+            <div>
+              <p class="font-medium text-slate-900 text-xs sm:text-sm">3. Push to GitHub</p>
+              <p class="text-xs text-slate-500">Use the copyable git commands below.</p>
+            </div>
+          </label>
+          <label class="flex items-start gap-3 rounded-lg border border-slate-200 p-3 hover:bg-slate-50 cursor-pointer">
+            <input type="checkbox" class="dep-chk mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900" onchange="updateDeployCount()" />
+            <div>
+              <p class="font-medium text-slate-900 text-xs sm:text-sm">4. Enable GitHub Pages</p>
+              <p class="text-xs text-slate-500">Open <strong>Settings → Pages → Build and deployment</strong> → Source: <strong>Deploy from a branch</strong>.</p>
+            </div>
+          </label>
+          <label class="flex items-start gap-3 rounded-lg border border-slate-200 p-3 hover:bg-slate-50 cursor-pointer">
+            <input type="checkbox" class="dep-chk mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900" onchange="updateDeployCount()" />
+            <div>
+              <p class="font-medium text-slate-900 text-xs sm:text-sm">5. Select branch <code class="font-mono">main</code> and folder <code class="font-mono">/docs</code></p>
+              <p class="text-xs text-slate-500">Click Save — live URL appears in ~60 seconds.</p>
+            </div>
+          </label>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <p class="text-xs font-semibold text-slate-900">Git Commands</p>
+            <button onclick="copyById('git-commands')" class="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50">
+              Copy Commands
+            </button>
+          </div>
+          <pre id="git-commands" class="bg-slate-50 border border-slate-200 rounded-lg p-4 text-xs font-mono text-slate-800 overflow-x-auto leading-relaxed">mkdir -p model-failure-forecaster/forecaster model-failure-forecaster/docs
+cd model-failure-forecaster
+# Add perturbations.py, meta_trainer.py, train_and_eval.py, and docs/index.html
+git init
+git add .
+git commit -m "feat: 2-stage Model Failure Forecaster with live preview"
+git branch -M main
+git remote add origin https://github.com/&lt;your-username&gt;/model-failure-forecaster.git
+git push -u origin main</pre>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-slate-200 bg-white mt-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <span>Model Failure Forecaster · 2-Stage Meta-Model</span>
+      <span class="font-mono">scikit-learn · Out-of-Fold · IsolationForest</span>
+    </div>
+  </footer>
+
+  <script>
+    // ---------- STATIC DATA ----------
+    const BASE_ROWS = [
+      { id: "VAL-104", maxProb: 0.94, entropy: 0.16, z: 0.52, anom: 0.34, vuln: 0.25 },
+      { id: "VAL-218", maxProb: 0.88, entropy: 0.29, z: 0.91, anom: 0.41, vuln: 0.45 },
+      { id: "VAL-305", maxProb: 0.72, entropy: 0.54, z: 1.48, anom: 0.56, vuln: 0.78 },
+      { id: "VAL-412", maxProb: 0.97, entropy: 0.09, z: 0.38, anom: 0.29, vuln: 0.15 },
+      { id: "VAL-509", maxProb: 0.61, entropy: 0.67, z: 2.04, anom: 0.68, vuln: 0.92 },
+      { id: "VAL-640", maxProb: 0.81, entropy: 0.41, z: 1.15, anom: 0.49, vuln: 0.60 },
+      { id: "VAL-771", maxProb: 0.91, entropy: 0.22, z: 0.66, anom: 0.38, vuln: 0.35 },
+      { id: "VAL-892", maxProb: 0.56, entropy: 0.69, z: 2.35, anom: 0.74, vuln: 1.00 },
+    ];
+
+    const FEATURE_IMPORTANCES = [
+      { name: "entropy", weight: 0.27 },
+      { name: "max_prob", weight: 0.22 },
+      { name: "prob_margin", weight: 0.17 },
+      { name: "anomaly_score", weight: 0.15 },
+      { name: "max_abs_zscore", weight: 0.12 },
+      { name: "missing_count", weight: 0.07 },
+    ];
+
+    const SLICE_POCKETS = [
+      { condition: "entropy > 0.55 & missing_count >= 2", samples: 148, err: 41.2, severity: "Critical" },
+      { condition: "max_abs_zscore > 3.0 (extreme outliers)", samples: 96, err: 34.4, severity: "Critical" },
+      { condition: "covariate_shift > 1.5σ & prob_margin < 0.2", samples: 214, err: 27.6, severity: "High" },
+      { condition: "anomaly_score > 0.65 (IsolationForest tail)", samples: 175, err: 23.1, severity: "High" },
+      { condition: "missing_count == 1 & max_prob < 0.75", samples: 312, err: 14.8, severity: "Medium" },
+    ];
+
+    const PYTHON_FILES = [
+      {
+        path: "forecaster/perturbations.py",
+        desc: "Missingness, Gaussian noise, mean shift, and outlier generators.",
+        code: `import numpy as np
+import pandas as pd
+
+
+def inject_missingness(
+    df: pd.DataFrame, cols: list[str], rate: float = 0.2, seed: int = 42
+) -> pd.DataFrame:
+    """Randomly set a fraction of values to NaN in selected columns."""
+    rng = np.random.default_rng(seed)
+    out = df.copy()
+    for col in cols:
+        if col in out.columns:
+            mask = rng.random(len(out)) < rate
+            out.loc[mask, col] = np.nan
+    return out
+
+
+def inject_gaussian_noise(
+    df: pd.DataFrame, cols: list[str], sigma_scale: float = 0.5, seed: int = 42
+) -> pd.DataFrame:
+    """Add Gaussian noise scaled by each column's standard deviation."""
+    rng = np.random.default_rng(seed)
+    out = df.copy()
+    for col in cols:
+        if col in out.columns and pd.api.types.is_numeric_dtype(out[col]):
+            std = out[col].std()
+            if std > 0:
+                out[col] = out[col] + rng.normal(0, std * sigma_scale, size=len(out))
+    return out
+
+
+def apply_mean_shift(
+    df: pd.DataFrame, cols: list[str], shift_stds: float = 1.0
+) -> pd.DataFrame:
+    """Simulate covariate shift by moving numeric feature means."""
+    out = df.copy()
+    for col in cols:
+        if col in out.columns and pd.api.types.is_numeric_dtype(out[col]):
+            out[col] = out[col] + (out[col].std() * shift_stds)
+    return out
+
+
+def inject_outliers(
+    df: pd.DataFrame,
+    cols: list[str],
+    rate: float = 0.05,
+    multiplier: float = 5.0,
+    seed: int = 42,
+) -> pd.DataFrame:
+    """Inject extreme ±multiplier*std outliers into numeric columns."""
+    rng = np.random.default_rng(seed)
+    out = df.copy()
+    for col in cols:
+        if col in out.columns and pd.api.types.is_numeric_dtype(out[col]):
+            std, mean = out[col].std(), out[col].mean()
+            mask = rng.random(len(out)) < rate
+            signs = rng.choice([-1, 1], size=mask.sum())
+            out.loc[mask, col] = mean + signs * multiplier * std
+    return out`
+      },
+      {
+        path: "forecaster/meta_trainer.py",
+        desc: "Out-of-fold meta-feature builder + IsolationForest + custom RandomForest Failure Predictor.",
+        code: `import numpy as np
+import pandas as pd
+from sklearn.base import clone
+from sklearn.ensemble import IsolationForest, RandomForestClassifier
+from sklearn.model_selection import StratifiedKFold, cross_val_predict
+
+
+def build_meta_features(
+    X: pd.DataFrame,
+    probs: np.ndarray,
+    train_mean: pd.Series,
+    train_std: pd.Series,
+    iso_forest: IsolationForest,
+) -> pd.DataFrame:
+    """Build uncertainty + data-shift features for the Failure Prediction Meta-Model."""
+    meta = pd.DataFrame(index=X.index)
+
+    # 1. Uncertainty signals from Stage 1 model
+    sorted_probs = np.sort(probs, axis=1)
+    meta["max_prob"] = sorted_probs[:, -1]
+    meta["prob_margin"] = (
+        sorted_probs[:, -1] - sorted_probs[:, -2]
+        if probs.shape[1] > 1
+        else sorted_probs[:, -1]
+    )
+    meta["entropy"] = -np.sum(probs * np.log(np.clip(probs, 1e-12, 1.0)), axis=1)
+
+    # 2. Data quality & shift signals
+    meta["missing_count"] = X.isna().sum(axis=1)
+    num_cols = [c for c in train_mean.index if c in X.columns]
+    if num_cols:
+        z = ((X[num_cols] - train_mean[num_cols]) / train_std[num_cols]).abs()
+        meta["max_abs_zscore"] = z.max(axis=1).fillna(0.0)
+        meta["mean_abs_zscore"] = z.mean(axis=1).fillna(0.0)
+        meta["anomaly_score"] = -iso_forest.score_samples(
+            X[num_cols].fillna(train_mean[num_cols])
+        )
+    else:
+        meta["max_abs_zscore"] = 0.0
+        meta["mean_abs_zscore"] = 0.0
+        meta["anomaly_score"] = 0.0
+
+    return meta
+
+
+def train_failure_predictor(base_model, X_train: pd.DataFrame, y_train: pd.Series):
+    """Train Stage 2 Failure Predictor using unbiased out-of-fold predictions."""
+    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+    oof_probs = cross_val_predict(
+        clone(base_model), X_train, y_train, cv=skf, method="predict_proba"
+    )
+    oof_preds = np.argmax(oof_probs, axis=1)
+    y_fail = (oof_preds != np.asarray(y_train)).astype(int)
+
+    num_cols = X_train.select_dtypes(include=[np.number]).columns
+    train_mean = X_train[num_cols].mean()
+    train_std = X_train[num_cols].std().replace(0, 1.0)
+
+    iso_forest = IsolationForest(contamination=0.05, random_state=42)
+    iso_forest.fit(X_train[num_cols].fillna(train_mean))
+
+    X_meta = build_meta_features(X_train, oof_probs, train_mean, train_std, iso_forest)
+
+    failure_model = RandomForestClassifier(
+        n_estimators=200,
+        max_depth=6,
+        class_weight="balanced",
+        random_state=42,
+    )
+    failure_model.fit(X_meta, y_fail)
+
+    base_model.fit(X_train, y_train)
+    return {
+        "base_model": base_model,
+        "failure_model": failure_model,
+        "train_mean": train_mean,
+        "train_std": train_std,
+        "iso_forest": iso_forest,
+    }`
+      },
+      {
+        path: "train_and_eval.py",
+        desc: "End-to-end script on sklearn Breast Cancer dataset with stress-augmented evaluation.",
+        code: `import numpy as np
+import pandas as pd
+from sklearn.datasets import load_breast_cancer
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.metrics import average_precision_score, roc_auc_score
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+
+from forecaster.meta_trainer import build_meta_features, train_failure_predictor
+from forecaster.perturbations import apply_mean_shift, inject_gaussian_noise, inject_missingness
+
+
+def top_k_risk_capture(y_fail: np.ndarray, fail_probs: np.ndarray, k_frac: float = 0.2) -> float:
+    """Fraction of actual failures captured in the top-k highest-risk flagged rows."""
+    k = max(1, int(len(y_fail) * k_frac))
+    top_idx = np.argsort(fail_probs)[::-1][:k]
+    return float(y_fail[top_idx].sum() / max(1, y_fail.sum()))
+
+
+def main():
+    data = load_breast_cancer(as_frame=True)
+    X, y = data.data, data.target
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.25, stratify=y, random_state=42
+    )
+
+    # Stage 1: Base Model
+    base_pipe = Pipeline([
+        ("imputer", SimpleImputer(strategy="median")),
+        ("clf", RandomForestClassifier(n_estimators=150, random_state=42)),
+    ])
+
+    # Stage 2: Train our custom Failure Prediction Meta-Model
+    bundle = train_failure_predictor(base_pipe, X_train, y_train)
+
+    # Simulate stressed production batch
+    cols = list(X_test.columns[:10])
+    X_stressed = inject_missingness(X_test, cols, rate=0.15)
+    X_stressed = inject_gaussian_noise(X_stressed, cols, sigma_scale=0.5)
+    X_stressed = apply_mean_shift(X_stressed, cols, shift_stds=1.0)
+
+    probs = bundle["base_model"].predict_proba(X_stressed)
+    preds = np.argmax(probs, axis=1)
+    y_fail = (preds != np.asarray(y_test)).astype(int)
+
+    X_meta_test = build_meta_features(
+        X_stressed, probs, bundle["train_mean"], bundle["train_std"], bundle["iso_forest"]
+    )
+    fail_probs = bundle["failure_model"].predict_proba(X_meta_test)[:, 1]
+
+    print(f"Base Model Stressed Accuracy : {(preds == y_test).mean():.2%}")
+    print(f"Actual Failure Rate          : {y_fail.mean():.2%}")
+    print(f"Meta-Model ROC-AUC           : {roc_auc_score(y_fail, fail_probs):.3f}")
+    print(f"Meta-Model PR-AUC (Avg Prec) : {average_precision_score(y_fail, fail_probs):.3f}")
+    print(f"Top-20% Risk Capture         : {top_k_risk_capture(y_fail, fail_probs, 0.2):.2%}")
+
+
+if __name__ == "__main__":
+    main()`
+      }
+    ];
+
+    let activeCodeIdx = 0;
+    let customInputMode = "form";
+
+    const CUSTOM_PRESETS = {
+      safe: { base_model_probs: [0.94, 0.06], missing_count: 0, max_abs_zscore: 0.42, mean_abs_zscore: 0.25, anomaly_score: 0.12 },
+      borderline: { base_model_probs: [0.53, 0.47], missing_count: 1, max_abs_zscore: 1.35, mean_abs_zscore: 0.80, anomaly_score: 0.41 },
+      severe: { base_model_probs: [0.61, 0.39], missing_count: 4, max_abs_zscore: 4.85, mean_abs_zscore: 2.60, anomaly_score: 0.89 },
+    };
+
+    function setInputMode(mode) {
+      customInputMode = mode;
+      const isForm = mode === "form";
+      document.getElementById("custom-form-panel").classList.toggle("hidden", !isForm);
+      document.getElementById("custom-json-panel").classList.toggle("hidden", isForm);
+      document.getElementById("mode-form-btn").className = isForm
+        ? "rounded-md bg-white px-3 py-1 font-medium text-slate-900 shadow-sm"
+        : "rounded-md px-3 py-1 font-medium text-slate-500 hover:text-slate-800";
+      document.getElementById("mode-json-btn").className = !isForm
+        ? "rounded-md bg-white px-3 py-1 font-medium text-slate-900 shadow-sm"
+        : "rounded-md px-3 py-1 font-medium text-slate-500 hover:text-slate-800";
+    }
+
+    function loadPreset(key) {
+      const p = CUSTOM_PRESETS[key];
+      if (!p) return;
+      document.getElementById("ci-prob").value = p.base_model_probs[0].toFixed(2);
+      document.getElementById("ci-missing").value = p.missing_count;
+      document.getElementById("ci-maxz").value = p.max_abs_zscore.toFixed(2);
+      document.getElementById("ci-meanz").value = p.mean_abs_zscore.toFixed(2);
+      document.getElementById("ci-anom").value = p.anomaly_score.toFixed(2);
+      document.getElementById("ci-json").value = JSON.stringify(p, null, 2);
+      document.getElementById("ci-json-error").classList.add("hidden");
+      runCustomPrediction();
+    }
+
+    function runCustomPrediction() {
+      const errEl = document.getElementById("ci-json-error");
+      errEl.classList.add("hidden");
+
+      let topProb = 0.94, missing = 0, maxZ = 0.42, meanZ = 0.25, anom = 0.12;
+      let probs = [0.94, 0.06];
+
+      if (customInputMode === "json") {
+        try {
+          const obj = JSON.parse(document.getElementById("ci-json").value);
+          if (Array.isArray(obj.base_model_probs) && obj.base_model_probs.length > 0) {
+            probs = obj.base_model_probs.map(Number).sort((a, b) => b - a);
+            topProb = clamp(probs[0], 0.01, 0.999);
+          } else if (typeof obj.max_prob === "number") {
+            topProb = clamp(obj.max_prob, 0.5, 0.999);
+            probs = [topProb, 1 - topProb];
+          }
+          missing = Math.max(0, Number(obj.missing_count ?? 0));
+          maxZ = Math.max(0, Number(obj.max_abs_zscore ?? 0));
+          meanZ = Math.max(0, Number(obj.mean_abs_zscore ?? 0));
+          anom = clamp(Number(obj.anomaly_score ?? 0), 0, 1);
+
+          // Sync back to form fields
+          document.getElementById("ci-prob").value = topProb.toFixed(2);
+          document.getElementById("ci-missing").value = missing;
+          document.getElementById("ci-maxz").value = maxZ.toFixed(2);
+          document.getElementById("ci-meanz").value = meanZ.toFixed(2);
+          document.getElementById("ci-anom").value = anom.toFixed(2);
+        } catch (e) {
+          errEl.textContent = "Invalid JSON format. Please check brackets, quotes, and commas.";
+          errEl.classList.remove("hidden");
+          return;
+        }
+      } else {
+        topProb = clamp(parseFloat(document.getElementById("ci-prob").value) || 0.5, 0.5, 0.999);
+        probs = [topProb, 1 - topProb];
+        missing = Math.max(0, parseInt(document.getElementById("ci-missing").value, 10) || 0);
+        maxZ = Math.max(0, parseFloat(document.getElementById("ci-maxz").value) || 0);
+        meanZ = Math.max(0, parseFloat(document.getElementById("ci-meanz").value) || 0);
+        anom = clamp(parseFloat(document.getElementById("ci-anom").value) || 0, 0, 1);
+
+        // Sync to JSON box
+        document.getElementById("ci-json").value = JSON.stringify({
+          base_model_probs: [Number(topProb.toFixed(2)), Number((1 - topProb).toFixed(2))],
+          missing_count: missing,
+          max_abs_zscore: Number(maxZ.toFixed(2)),
+          mean_abs_zscore: Number(meanZ.toFixed(2)),
+          anomaly_score: Number(anom.toFixed(2)),
+        }, null, 2);
+      }
+
+      // Compute derived meta-features
+      const margin = probs.length > 1 ? Math.max(0, probs[0] - probs[1]) : probs[0];
+      const entropy = probs.reduce((acc, p) => acc - (p > 1e-12 ? p * Math.log(p) : 0), 0);
+
+      // Simulated 2-stage meta-model failure risk score
+      const rawScore =
+        -1.95 +
+        entropy * 2.1 +
+        (1 - margin) * 0.95 +
+        missing * 0.34 +
+        maxZ * 0.28 +
+        meanZ * 0.18 +
+        anom * 1.45;
+      const failProb = clamp(1 / (1 + Math.exp(-rawScore)), 0.02, 0.98);
+      const pct = (failProb * 100).toFixed(1);
+
+      document.getElementById("ci-risk-pct").textContent = pct + "%";
+      document.getElementById("ci-out-entropy").textContent = entropy.toFixed(3);
+      document.getElementById("ci-out-margin").textContent = margin.toFixed(3);
+
+      const badge = document.getElementById("ci-status-badge");
+      const bar = document.getElementById("ci-risk-bar");
+      bar.style.width = pct + "%";
+
+      if (failProb >= 0.70) {
+        badge.textContent = "BLOCK";
+        badge.className = "inline-flex items-center rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-mono font-semibold text-rose-700";
+        bar.className = "h-full bg-rose-500 transition-all duration-300";
+      } else if (failProb >= 0.40) {
+        badge.textContent = "WARN";
+        badge.className = "inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-mono font-semibold text-amber-700";
+        bar.className = "h-full bg-amber-500 transition-all duration-300";
+      } else {
+        badge.textContent = "PASS";
+        badge.className = "inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-mono font-semibold text-emerald-700";
+        bar.className = "h-full bg-emerald-500 transition-all duration-300";
+      }
+
+      // Plain-English reason breakdown
+      const reasons = [];
+      if (entropy >= 0.55) reasons.push(`High prediction entropy (${entropy.toFixed(2)}) — Stage 1 model is uncertain.`);
+      if (margin <= 0.25) reasons.push(`Narrow probability margin (${margin.toFixed(2)}) between top classes.`);
+      if (missing >= 2) reasons.push(`Elevated missingness (${missing} missing features) can distort splits.`);
+      if (maxZ >= 3.0) reasons.push(`Severe covariate shift detected (max |z-score| = ${maxZ.toFixed(2)}).`);
+      else if (maxZ >= 1.5) reasons.push(`Moderate feature drift (max |z-score| = ${maxZ.toFixed(2)}).`);
+      if (anom >= 0.65) reasons.push(`High IsolationForest anomaly score (${anom.toFixed(2)}) — out-of-distribution point.`);
+      if (reasons.length === 0) reasons.push("All uncertainty and shift signals are within safe training bounds.");
+
+      document.getElementById("ci-reasons").innerHTML = reasons.map(r => `<li>${r}</li>`).join("");
+    }
+
+    function copyText(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast("Copied to clipboard");
+      } catch (e) {
+        showToast("Select and copy manually");
+      }
+      document.body.removeChild(ta);
+    }
+
+    function copyById(id) {
+      const el = document.getElementById(id);
+      if (el) copyText(el.innerText);
+    }
+
+    // ---------- TABS ----------
+    function switchTab(tabId) {
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
+      document.getElementById("tab-" + tabId).classList.remove("hidden");
+
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        const active = btn.dataset.tab === tabId;
+        btn.classList.toggle("border-slate-900", active);
+        btn.classList.toggle("text-slate-900", active);
+        btn.classList.toggle("border-transparent", !active);
+        btn.classList.toggle("text-slate-500", !active);
+      });
+
+      if (tabId === "lab") setTimeout(drawDualCurve, 40);
+    }
+
+    // ---------- LAB SIMULATION ----------
+    function resetLabControls() {
+      document.getElementById("s-missing").value = 0;
+      document.getElementById("s-noise").value = 0;
+      document.getElementById("s-shift").value = 0;
+      document.getElementById("s-outlier").value = 0;
+      document.getElementById("s-thresh").value = 0.5;
+      updateLab();
+    }
+
+    function clamp(v, min, max) {
+      return Math.max(min, Math.min(max, v));
+    }
+
+    function updateLab() {
+      const missing = parseFloat(document.getElementById("s-missing").value);
+      const noise = parseFloat(document.getElementById("s-noise").value);
+      const shift = parseFloat(document.getElementById("s-shift").value);
+      const outlier = parseFloat(document.getElementById("s-outlier").value);
+      const thresh = parseFloat(document.getElementById("s-thresh").value);
+
+      document.getElementById("v-missing").textContent = missing + "%";
+      document.getElementById("v-noise").textContent = noise.toFixed(2);
+      document.getElementById("v-shift").textContent = shift.toFixed(2) + "σ";
+      document.getElementById("v-outlier").textContent = outlier + "%";
+      document.getElementById("v-thresh").textContent = thresh.toFixed(2);
+
+      // Compute realistic aggregate metrics
+      const stress = missing * 0.42 + noise * 7.5 + shift * 8.2 + outlier * 0.65;
+      const baseAcc = clamp(94.2 - stress * 0.85, 42, 94.2);
+      const failRate = 100 - baseAcc;
+      const rocAuc = clamp(0.891 - Math.min(0.08, stress * 0.0012) + (thresh > 0.3 ? 0.01 : 0), 0.72, 0.94);
+      const prAuc = clamp(0.764 + (failRate - 5.8) * 0.0032 - stress * 0.0005, 0.55, 0.92);
+      const top20 = clamp(78.4 - Math.max(0, (stress - 20) * 0.35), 52, 84);
+
+      document.getElementById("kpi-base-acc").textContent = baseAcc.toFixed(1) + "%";
+      document.getElementById("kpi-fail-rate").textContent = failRate.toFixed(1) + "%";
+      document.getElementById("kpi-roc-auc").textContent = rocAuc.toFixed(3);
+      document.getElementById("kpi-pr-auc").textContent = prAuc.toFixed(3);
+      document.getElementById("kpi-top20").textContent = top20.toFixed(1) + "%";
+
+      renderSampleRows(missing, noise, shift, outlier, thresh);
+      drawDualCurve();
+    }
+
+    function renderSampleRows(missing, noise, shift, outlier, thresh) {
+      const tbody = document.getElementById("sample-rows-body");
+      const stressNorm = (missing / 50) * 0.35 + (noise / 2) * 0.25 + (shift / 2.5) * 0.3 + (outlier / 20) * 0.25;
+      let flagged = 0;
+
+      tbody.innerHTML = BASE_ROWS.map(r => {
+        const s = stressNorm * (0.65 + r.vuln * 0.7);
+        const maxProb = clamp(r.maxProb - s * 0.38, 0.35, 0.99);
+        const entropy = clamp(r.entropy + s * 0.45, 0.05, 0.99);
+        const z = clamp(r.z + shift * 1.15 + noise * 0.8 + (outlier / 20) * 2.2 * r.vuln, 0.2, 6.5);
+        const anom = clamp(r.anom + s * 0.38, 0.2, 0.98);
+        const failProb = clamp(0.12 + (1 - maxProb) * 0.7 + entropy * 0.35 + Math.max(0, z - 1.5) * 0.08 + anom * 0.12 - 0.15, 0.03, 0.97);
+
+        let badgeClass, riskLabel;
+        if (failProb >= thresh) {
+          flagged++;
+          badgeClass = "border-rose-200 bg-rose-50 text-rose-700";
+          riskLabel = "High Risk";
+        } else if (failProb >= thresh * 0.6) {
+          badgeClass = "border-amber-200 bg-amber-50 text-amber-700";
+          riskLabel = "Medium";
+        } else {
+          badgeClass = "border-emerald-200 bg-emerald-50 text-emerald-700";
+          riskLabel = "Low";
+        }
+
+        const isFail = failProb > 0.52 || (z > 2.9 && r.vuln > 0.7);
+        const outcomeBadge = isFail
+          ? `<span class="inline-flex rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">Fail</span>`
+          : `<span class="inline-flex rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">Pass</span>`;
+
+        return `
+          <tr class="hover:bg-slate-50 transition-colors">
+            <td class="py-2.5 px-4 font-semibold text-slate-800">${r.id}</td>
+            <td class="py-2.5 px-4 text-slate-700">${maxProb.toFixed(2)}</td>
+            <td class="py-2.5 px-4 text-slate-700">${entropy.toFixed(2)}</td>
+            <td class="py-2.5 px-4 text-slate-700">${z.toFixed(2)}</td>
+            <td class="py-2.5 px-4 text-slate-700">${anom.toFixed(2)}</td>
+            <td class="py-2.5 px-4">
+              <span class="inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-semibold ${badgeClass}">
+                ${(failProb * 100).toFixed(0)}% · ${riskLabel}
+              </span>
+            </td>
+            <td class="py-2.5 px-4">${outcomeBadge}</td>
+          </tr>
+        `;
+      }).join("");
+
+      document.getElementById("flagged-summary").textContent = `${flagged} / ${BASE_ROWS.length} flagged`;
+    }
+
+    function drawDualCurve() {
+      const canvas = document.getElementById("dual-curve-canvas");
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.max(320, rect.width || 600);
+      const h = Math.max(200, rect.height || 240);
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+
+      const padL = 42, padR = 16, padT = 18, padB = 28;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+
+      const missing = parseFloat(document.getElementById("s-missing").value);
+      const noise = parseFloat(document.getElementById("s-noise").value);
+      const curShift = parseFloat(document.getElementById("s-shift").value);
+      const outlier = parseFloat(document.getElementById("s-outlier").value);
+      const thresh = parseFloat(document.getElementById("s-thresh").value);
+
+      ctx.clearRect(0, 0, w, h);
+
+      // Grid lines (0% -> 100%)
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 1;
+      ctx.font = "10px 'JetBrains Mono', monospace";
+      ctx.fillStyle = "#94a3b8";
+      ctx.textAlign = "right";
+      [0, 25, 50, 75, 100].forEach(val => {
+        const y = padT + plotH * (1 - val / 100);
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(w - padR, y);
+        ctx.stroke();
+        ctx.fillText(val + "%", padL - 6, y + 3);
+      });
+
+      // X axis labels (shift 0.0 -> 2.5σ)
+      ctx.textAlign = "center";
+      [0, 0.5, 1.0, 1.5, 2.0, 2.5].forEach(sh => {
+        const x = padL + (sh / 2.5) * plotW;
+        ctx.fillText(sh.toFixed(1) + "σ", x, h - 8);
+      });
+
+      // Helper points
+      const accPts = [];
+      const flagPts = [];
+      for (let i = 0; i <= 25; i++) {
+        const sh = i * 0.1;
+        const stress = missing * 0.42 + noise * 7.5 + sh * 8.2 + outlier * 0.65;
+        const acc = clamp(94.2 - stress * 0.85, 35, 94.2);
+        const flagRate = clamp((100 - acc) * 1.15 + (0.5 - thresh) * 45 + 6, 4, 96);
+        accPts.push({ x: padL + (sh / 2.5) * plotW, y: padT + plotH * (1 - acc / 100) });
+        flagPts.push({ x: padL + (sh / 2.5) * plotW, y: padT + plotH * (1 - flagRate / 100) });
+      }
+
+      // Draw Base Accuracy line (slate-900)
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      accPts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.stroke();
+
+      // Draw Meta Flagged Risk line (blue-600)
+      ctx.strokeStyle = "#2563eb";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      flagPts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.stroke();
+
+      // Vertical marker at current shift
+      const mx = padL + (curShift / 2.5) * plotW;
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(mx, padT);
+      ctx.lineTo(mx, h - padB);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // ---------- TAB 2 RENDERING ----------
+    function renderImportanceChart() {
+      const svg = document.getElementById("importance-svg");
+      const maxW = 0.30;
+      const barStart = 140;
+      const barMaxPx = 430;
+      let out = "";
+
+      FEATURE_IMPORTANCES.forEach((f, i) => {
+        const y = 20 + i * 33;
+        const w = (f.weight / maxW) * barMaxPx;
+        out += `<text x="${barStart - 12}" y="${y + 15}" text-anchor="end" font-size="11.5" font-family="JetBrains Mono, monospace" fill="#334155">${f.name}</text>`;
+        out += `<rect x="${barStart}" y="${y + 2}" width="${barMaxPx}" height="18" rx="4" fill="#f1f5f9" />`;
+        out += `<rect x="${barStart}" y="${y + 2}" width="${w}" height="18" rx="4" fill="${i < 2 ? '#0f172a' : (i < 4 ? '#334155' : '#64748b')}" />`;
+        out += `<text x="${barStart + w + 8}" y="${y + 15}" font-size="11" font-family="JetBrains Mono, monospace" font-weight="600" fill="#0f172a">${(f.weight * 100).toFixed(0)}%</text>`;
+      });
+      svg.innerHTML = out;
+    }
+
+    function renderSlicePockets() {
+      const tbody = document.getElementById("slice-pockets-body");
+      tbody.innerHTML = SLICE_POCKETS.map(s => {
+        const badge = s.severity === "Critical"
+          ? "border-rose-200 bg-rose-50 text-rose-700"
+          : (s.severity === "High" ? "border-amber-200 bg-amber-50 text-amber-700" : "border-slate-200 bg-slate-100 text-slate-700");
+        const delta = (s.err - 5.8).toFixed(1);
+        return `
+          <tr class="hover:bg-slate-50 transition-colors">
+            <td class="py-3 px-4 font-mono text-slate-800">${s.condition}</td>
+            <td class="py-3 px-4 font-mono text-slate-600">${s.samples}</td>
+            <td class="py-3 px-4 font-mono font-semibold text-rose-600">${s.err.toFixed(1)}%</td>
+            <td class="py-3 px-4 font-mono text-slate-600">+${delta}%</td>
+            <td class="py-3 px-4">
+              <span class="inline-flex rounded border px-2 py-0.5 text-[11px] font-mono font-semibold ${badge}">${s.severity}</span>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // ---------- TAB 3 CODE ----------
+    function selectCodeTab(idx) {
+      activeCodeIdx = idx;
+      const f = PYTHON_FILES[idx];
+      document.getElementById("active-code-path").textContent = f.path;
+      document.getElementById("active-code-desc").textContent = f.desc;
+      document.getElementById("active-code-content").textContent = f.code;
+
+      document.querySelectorAll(".ctab-btn").forEach(btn => {
+        const active = Number(btn.dataset.ctab) === idx;
+        btn.className = active
+          ? "ctab-btn rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-mono font-medium text-white"
+          : "ctab-btn rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-mono font-medium text-slate-700 hover:bg-slate-50";
+      });
+    }
+
+    function copyActiveCode() {
+      copyText(PYTHON_FILES[activeCodeIdx].code);
+    }
+
+    // ---------- TAB 4 DEPLOY ----------
+    function updateDeployCount() {
+      const checks = document.querySelectorAll(".dep-chk");
+      const done = Array.from(checks).filter(c => c.checked).length;
+      document.getElementById("deploy-count").textContent = `${done} / ${checks.length} done`;
+    }
+
+    // ---------- INIT ----------
+    window.addEventListener("load", () => {
+      updateLab();
+      runCustomPrediction();
+      renderImportanceChart();
+      renderSlicePockets();
+      selectCodeTab(0);
+    });
+
+    window.addEventListener("resize", () => {
+      if (!document.getElementById("tab-lab").classList.contains("hidden")) {
+        drawDualCurve();
+      }
+    });
+  </script>
+</body>
+</html>

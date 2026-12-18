@@ -56,3 +56,50 @@ model-failure-forecaster/
 │   └── meta_trainer.py         # Out-of-fold Failure Predictor training pipeline
 ├── requirements.txt            # Python dependencies
 └── README.md                   # Project documentation
+<div align="center">
+
+# Model Failure Forecaster
+
+**A 2-Stage Pre-Deployment ML Reliability Framework**
+
+*Predict when and where a machine learning model is likely to fail before it ever hits production.*
+
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Launch_Dashboard-2563EB?style=for-the-badge&logo=githubpages&logoColor=white)](https://idealhacker-byte.github.io/model-failure-forecaster/)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-1.3%2B-F7931E?style=for-the-badge&logo=scikit-learn&logoColor=white)](https://scikit-learn.org/)
+[![License](https://img.shields.io/badge/License-MIT-16A34A?style=for-the-badge)](LICENSE)
+
+[Live Demo](https://idealhacker-byte.github.io/model-failure-forecaster/) · [Architecture](#-architecture-2-stage-pipeline) · [How to Use](#-how-to-use) · [Roadmap](#-roadmap)
+
+</div>
+
+---
+
+## Why Model Failure Forecaster?
+
+Most ML monitoring tools react **after** a model breaks in production. **Model Failure Forecaster** shifts reliability left by training a dedicated **Failure Prediction Meta-Model** that inspects uncertainty, data drift, missingness, and anomalies **before** deployment.
+
+| Traditional Monitoring | Model Failure Forecaster |
+| :--- | :--- |
+| Post-deployment alerting | **Pre-deployment stress testing & risk scoring** |
+| Relies on delayed ground-truth labels | **Predicts failure probability at inference time** |
+| Single global accuracy metric | **Sample-level `PASS` / `WARN` / `BLOCK` verdicts** |
+
+---
+
+## Architecture (2-Stage Pipeline)
+
+```mermaid
+flowchart LR
+    A[Raw Input / Batch] --> B[Stage 1: Base ML Model]
+    B --> C[Probabilities & Uncertainty]
+    A --> D[Data Shift & Missingness]
+    A --> E[IsolationForest Anomaly Score]
+    C --> F[Meta-Feature Vector]
+    D --> F
+    E --> F
+    F --> G[Stage 2: Failure Predictor Meta-Model]
+    G --> H{Risk Score}
+    H -->|"< 0.40"| I[PASS - Safe]
+    H -->|"0.40 - 0.69"| J[WARN - Review]
+    H -->|">= 0.70"| K[BLOCK - High Risk]
